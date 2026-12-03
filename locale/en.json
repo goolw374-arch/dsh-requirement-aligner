@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "dsh-requirement-aligner",
+    "description": "Opens a centered, blocking modal whenever the task is ambiguous, a requirement changes, or the agent is unsure; asks at least three Socratic questions, shows the alignment report for approval, saves it to .dsh/requirements.md, and hands off to plan mode. While the modal is open only reader and question tools are allowed."
+  }
+}

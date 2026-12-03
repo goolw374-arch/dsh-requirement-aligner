@@ -1,0 +1,60 @@
+{
+  "name": "dsh-requirement-aligner",
+  "version": "0.1.0",
+  "description": "需求对齐闸门：需求模糊、发生变更或出现冲突时弹出居中 Modal，强制追问与报告确认，期间只读隔离。",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./src/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/",
+    "locale/",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "author": "goolw374-arch <3201344892@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/goolw374-arch/dsh-requirement-aligner.git"
+  },
+  "homepage": "https://github.com/goolw374-arch/dsh-requirement-aligner#readme",
+  "bugs": {
+    "url": "https://github.com/goolw374-arch/dsh-requirement-aligner/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "requirement",
+    "alignment",
+    "clarification",
+    "agent"
+  ],
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": "^0.2.1-rc.3 || ^0.2.2-rc.3"
+  },
+  "scripts": {
+    "test": "node --test test/logic.test.mjs test/client.smoke.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

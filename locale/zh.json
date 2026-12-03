@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "dsh-requirement-aligner",
+    "description": "需求模糊、发生变更或 AI 不确定时，弹出居中且不可跳过的需求对齐弹窗：至少 3 轮苏格拉底式追问，随后展示《需求对齐报告》供确认，确认后写入 .dsh/requirements.md 并自动切入 Plan 模式。弹窗期间仅放行读取与提问类工具。"
+  }
+}
