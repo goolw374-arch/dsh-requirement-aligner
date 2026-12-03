@@ -168,6 +168,7 @@ dsh plugin --profile desktop add <本目录绝对路径>   # 以 link 方式挂�
 
 - 作者：**goolw374-arch** · 📮 [3201344892@qq.com](mailto:3201344892@qq.com)
 - 问题反馈：[GitHub Issues](https://github.com/goolw374-arch/dsh-requirement-aligner/issues)
+- 想认领任务：[#5 共建清单](https://github.com/goolw374-arch/dsh-requirement-aligner/issues/5)（含四个可直接上手的任务）
 - 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md)
 
 这个插件是一个人踩坑踩出来的，很多边界情况还没覆盖到——比如别的工具名、别的 DSH profile、别的模型路由。**如果你也在用 DSH，欢迎一起维护**：提 issue 说清场景和期望，或者直接开 PR 改代码、补测试、修文档，都算贡献。看到会回。
