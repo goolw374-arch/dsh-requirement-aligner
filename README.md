@@ -7,6 +7,23 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Tests](https://github.com/goolw374-arch/dsh-requirement-aligner/actions/workflows/ci.yml/badge.svg)](https://github.com/goolw374-arch/dsh-requirement-aligner/actions/workflows/ci.yml)
 
+中文 · [English](./README.en.md)
+
+---
+
+## 摘要
+
+用 AI 干活，最贵的成本不是写不出来，而是**写错方向**——需求没想清楚就开干、说到一半又改主意、它自己没把握也不问。
+
+`dsh-requirement-aligner` 给 DeepSeek Harness 加了一道不可跳过的闸门：**需求模糊、中途变更、或 AI 不确定时，先弹窗把话问清楚，再动手。**
+
+- 弹窗期间**全局只读**——写文件、执行命令全部拦下，避免"还没对齐就先改了一半"；
+- **结构化追问至少 3 轮**，每轮只问一个关键问题、给 2–3 个具体选项，不问"你确定吗"这种废话；
+- 看不懂可以直接在右侧「问 AI」侧栏追问（可贴图，不占轮次）；
+- 对齐完落盘一份**《需求对齐报告》**到 `.dsh/requirements.md`，你确认后才开工，并自动切到 Plan 模式。
+
+不联网、不上传、无遥测，纯本地插件。装完即用，不需要额外配置。
+
 ---
 
 ## 它解决什么问题
@@ -33,7 +50,7 @@
         ├─ ① 弹窗打开 · 全局只读隔离（写文件、执行命令全部拦截）
         ├─ ② AI 先讲清"我怎么理解这件事"和"我哪里不清楚"
         ├─ ③ 逐轮追问（默认 ≥3 轮），每轮 1 个关键问题 + 2–3 个具体选项（可多选）
-        ├─ ④ 看不懂？弹窗右侧「问 AI」侧栏，直接问，回答完弹窗自动回来（不占轮次）
+        ├─ ④ 看不懂？弹窗右侧「问 AI」侧栏：可贴图提问，点发送后立刻有「正在请求模型」动效，回答流式回显在弹窗内（不占轮次）
         └─ ⑤ 生成《需求对齐报告》→ 你确认开工 / 继续补充 / 取消
                  │
                  ▼
@@ -96,6 +113,8 @@ requirement_align({dry_run: true}) # 只返回 uiReady/locked/sessionId/模型�
 | `maxOptions` | `3` | 每轮最多展示的选项数，2–3 |
 | `answerTimeoutMs` | `900000` | 弹窗等待上限（毫秒），超时关闭并解除隔离 |
 | `sideAnswerTimeoutMs` | `120000` | 「问 AI」侧栏单次回答上限，超时中断流式回答 |
+| `maxSideImages` | `3` | 侧栏单次提问最多附几张图 |
+| `maxSideImageBytes` | `2097152` | 单张附图上限（压缩后仍超限会被丢弃） |
 | `uiTtlMs` | `0` | 界面握手有效期；`0` 表示不过期 |
 | `requirementsFile` | `.dsh/requirements.md` | 报告相对工作区的路径 |
 | `allowedTools` | 读取类工具表 | 覆盖弹窗期间的放行名单 |
@@ -135,8 +154,9 @@ dsh-requirement-aligner/
 │  └─ requirements-example.md
 ├─ cordis.patch.yml       # 插件挂载声明
 ├─ icon.svg
+├─ index.js               # 兼容入口：转发到 src/index.js（旧安装仍能解析）
 ├─ package.json
-└─ README.md
+└─ README.md / README.en.md
 ```
 
 ## 开发与测试
@@ -179,17 +199,6 @@ dsh plugin --profile desktop add <本目录绝对路径>   # 以 link 方式挂�
 
 ---
 
-<details>
-<summary>English</summary>
+## English
 
-**dsh-requirement-aligner** — a requirement-alignment gate for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-
-When the request is vague, changes mid-flight, conflicts with work already done, or the model itself is unsure, the model calls the `requirement_align` tool. A modal (attached to the composer, no close button, Esc blocked) forces a structured Socratic clarification: at least three rounds of one focused question each, then a written alignment report you confirm. **While the modal is open the session is read-only** — writes and shell commands are blocked at the Host level. On confirm, the report is saved to `.dsh/requirements.md` and the session switches to Plan mode.
-
-```bash
-dsh plugin --profile desktop add github:goolw374-arch/dsh-requirement-aligner
-```
-
-MIT licensed. Maintainer: [3201344892@qq.com](mailto:3201344892@qq.com) — contributions and bug reports are welcome.
-
-</details>
+An English README is available: [README.en.md](./README.en.md).

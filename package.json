@@ -12,11 +12,13 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "index.js",
     "src/",
     "locale/",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
   "license": "MIT",
