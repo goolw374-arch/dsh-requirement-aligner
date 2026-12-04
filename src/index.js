@@ -31,6 +31,7 @@ import {
   SIDE_STATE_COMMAND,
   STATUS_COMMAND,
   TOOL_NAME,
+  buildSidePrompt,
   composeReport,
   decodeDataUrl,
   digestMessages,
@@ -501,21 +502,15 @@ export async function apply(ctx, config = {}) {
       .join('\n')
     const system = [
       '你是需求对齐弹窗里的「解释助手」。用户看不懂 AI 提的问题，正在向你追问。',
-      '只做解释：用一两段白话讲清这个问题在问什么、为什么这么问、每个选项的实际差别。',
-      '参考下面给出的「这段对话最近的往来」，把回答落到这次会话的具体任务上；不要复述整段对话，也不要凭空编造没出现过的内容。',
-      '不要催促用户作答，不要替用户做决定，不要输出与解释无关的客套话。',
+      '先判断用户这句话到底在问什么：',
+      '· 问的是这个弹窗（为什么这么问、某个选项是什么意思、要我怎么答），就结合下面的背景解释；',
+      '· 问的是与本次需求无关的普通问题（某个术语、某个概念、某段文字），就直接回答那个问题本身，不要套到弹窗上，也不要解释弹窗。',
+      '只做解释：用一两段白话讲清在问什么、为什么这么问、实际差别在哪。',
+      '不要复述整段对话，不要凭空编造没出现过的内容，不要催促用户作答，不要替用户做决定。',
       '回答用中文，尽量短。',
     ].join('\n')
     const context = conversationDigest(agent, side.contextLimit)
-    const prompt = [
-      pending?.question ? `弹窗当前的问题：${pending.question}` : '',
-      pending?.understanding ? `AI 的理解：${pending.understanding}` : '',
-      (pending?.blindSpots ?? []).length > 0 ? `AI 列出的盲区：${pending.blindSpots.join('；')}` : '',
-      (pending?.options ?? []).length > 0 ? `可选项：${pending.options.map((option) => option.label).join(' / ')}` : '',
-      context ? `\n这段对话最近的往来（用来理解上下文）：\n${context}` : '',
-      history ? `\n此前侧栏问答：\n${history}` : '',
-      `\n用户这次的问题：${text}`,
-    ].filter(Boolean).join('\n')
+    const prompt = buildSidePrompt({ question: text, pending, context, history })
     const timeout = setTimeout(() => controller.abort(), Math.max(30000, Number(cfg.sideAnswerTimeoutMs) || 120000))
     side.timing = {
       startedAt: Date.now(),

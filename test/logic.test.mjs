@@ -20,6 +20,7 @@ import {
   SIDE_STATE_COMMAND,
   STATUS_COMMAND,
   TOOL_NAME,
+  buildSidePrompt,
   composeReport,
   compileSchemaNode,
   decodeDataUrl,
@@ -558,4 +559,34 @@ test('throwFinishFailure ignores successful, tool-call, max-token and absent fin
   for (const reason of [null, undefined, {}, { kind: 'stop' }, { kind: 'tool-calls' }, { kind: 'max-tokens' }, 'stop']) {
     assert.doesNotThrow(() => throwFinishFailure(reason))
   }
+})
+
+test('buildSidePrompt puts the question first and demotes the modal to reference', () => {
+  const prompt = buildSidePrompt({
+    question: '什么是流式回答',
+    pending: {
+      question: '重启后验证：请展开「问 AI」',
+      understanding: '用户要验证诊断日志',
+      blindSpots: ['无法自动操作界面'],
+      options: [{ label: '侧栏出字了' }, { label: '侧栏还是卡着' }],
+    },
+    context: '- 用户：继续测试\n- AI：我来跑一遍',
+    history: '用户：之前那个问题\nAI：之前那个回答',
+  })
+  const lines = prompt.split('\n')
+  assert.equal(lines[0], '用户此刻的问题：什么是流式回答')
+  assert.ok(prompt.indexOf('什么是流式回答') < prompt.indexOf('弹窗当前的问题'))
+  assert.ok(prompt.indexOf('弹窗当前的问题') < prompt.indexOf('这段对话最近的往来'))
+  assert.match(prompt, /只在问题与它相关时才使用/u)
+  assert.match(prompt, /可选项：侧栏出字了 \/ 侧栏还是卡着/u)
+  assert.match(prompt, /此前侧栏问答：/u)
+})
+
+test('buildSidePrompt omits the modal block for a plain question and tolerates missing parts', () => {
+  const prompt = buildSidePrompt({ question: '  什么是流式回答  ' })
+  assert.equal(prompt, '用户此刻的问题：什么是流式回答')
+  const noOptions = buildSidePrompt({ question: 'q', pending: { question: 'p', options: [] } })
+  assert.doesNotMatch(noOptions, /可选项/u)
+  assert.match(noOptions, /弹窗当前的问题：p/u)
+  assert.equal(buildSidePrompt({}), '用户此刻的问题：')
 })

@@ -402,6 +402,40 @@ export function digestMessages(events, limit = 10) {
 }
 
 /**
+ * Build the prompt sent to the side panel's model.
+ *
+ * Two different intents reach the panel: a question about the modal ("为什么
+ * 这么问？各选项差在哪？") and an ordinary question ("什么是流式回答？"). If the
+ * modal context is allowed to lead, the model answers the context and ignores
+ * the actual question — that is exactly the bug this ordering fixes: the
+ * question goes first, everything else is labelled as reference.
+ *
+ * @param {object} input
+ * @param {string} input.question What the user just typed.
+ * @param {any} [input.pending] Pending question of the modal, when there is one.
+ * @param {string} [input.context] Digest of the recent conversation.
+ * @param {string} [input.history] Earlier side-panel exchange.
+ * @returns {string}
+ */
+export function buildSidePrompt({ question, pending = null, context = '', history = '' } = {}) {
+  const blocks = [`用户此刻的问题：${String(question ?? '').trim()}`]
+  const modal = []
+  if (pending?.question) modal.push(`弹窗当前的问题：${pending.question}`)
+  if (pending?.understanding) modal.push(`AI 的理解：${pending.understanding}`)
+  if (Array.isArray(pending?.blindSpots) && pending.blindSpots.length > 0) {
+    modal.push(`AI 列出的盲区：${pending.blindSpots.join('；')}`)
+  }
+  if (Array.isArray(pending?.options) && pending.options.length > 0) {
+    const labels = pending.options.map((option) => option?.label).filter((label) => typeof label === 'string' && label !== '')
+    if (labels.length > 0) modal.push(`可选项：${labels.join(' / ')}`)
+  }
+  if (modal.length > 0) blocks.push(`\n以下是弹窗里的背景（只在问题与它相关时才使用，否则忽略）：\n${modal.join('\n')}`)
+  if (context) blocks.push(`\n这段对话最近的往来（仅供参考，不要复述）：\n${context}`)
+  if (history) blocks.push(`\n此前侧栏问答：\n${history}`)
+  return blocks.join('\n')
+}
+
+/**
  * Combine an existing report file with a freshly generated report.
  *
  * `overwrite` (the default) replaces the file, so the artifact always answers
