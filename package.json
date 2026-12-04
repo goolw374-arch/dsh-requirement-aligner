@@ -1,6 +1,6 @@
 {
   "name": "dsh-requirement-aligner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "需求对齐闸门：需求模糊、发生变更或出现冲突时弹出居中 Modal，强制追问与报告确认，期间只读隔离。",
   "type": "module",
   "main": "./src/index.js",

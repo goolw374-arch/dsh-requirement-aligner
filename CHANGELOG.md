@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-04
+
 ### Fixed
 
 - 「问 AI」侧栏有答案却不显示（真凶）：Remote 命令的真实信封是 `{ ok, value: { commandId, result } }`，而 `extractResult` 只认 `response.result`，于是宿主 1.6 秒答完、轮询也已经拿到 238 字，面板仍永远停在「正在请求模型…」。现在逐层解包 `{ok,value:{result}}` → `{ok,value:{kind}}` → `{result}` → 裸 `{kind}`；`ok:false` 直接抛出带错误码的异常，不再被当成「没有结果」。
