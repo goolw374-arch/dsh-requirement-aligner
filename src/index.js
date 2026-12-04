@@ -32,19 +32,25 @@ import {
   STATUS_COMMAND,
   TOOL_NAME,
   composeReport,
+  decodeDataUrl,
   digestMessages,
   foldProjection,
   initialState,
   isReadOnlyTool,
   mergeReport,
   needsMoreContext,
+  normalizeImages,
   parameterJsonSchema,
   parseAnswerLine,
   requirementsPath,
   roundsRemaining,
+  throwFinishFailure,
   validateAsk,
   validateReport,
 } from './logic.js'
+
+/** Process-wide flow registry, shared by every plugin instance (see `flows`). */
+const FLOW_REGISTRY = Symbol.for('dsh-requirement-aligner.flows')
 
 /** Stable Cordis plugin name (matches the bundle row id in the patch). */
 export const name = 'requirement-aligner'
@@ -209,6 +215,8 @@ function normalizeConfig(config) {
     maxOptions: Math.max(2, Math.min(MAX_OPTIONS, positive(raw.maxOptions, MAX_OPTIONS))),
     answerTimeoutMs: positive(raw.answerTimeoutMs, 15 * 60 * 1000),
     sideAnswerTimeoutMs: positive(raw.sideAnswerTimeoutMs, 2 * 60 * 1000),
+    maxSideImages: Math.max(0, Math.min(6, positive(raw.maxSideImages ?? 0, 3))),
+    maxSideImageBytes: positive(raw.maxSideImageBytes, 2 * 1024 * 1024),
     uiTtlMs: Number.isFinite(raw.uiTtlMs) && raw.uiTtlMs >= 0 ? Math.floor(raw.uiTtlMs) : 0,
     requirementsFile: typeof raw.requirementsFile === 'string' && raw.requirementsFile.trim() !== ''
       ? raw.requirementsFile.trim()
@@ -225,7 +233,12 @@ function normalizeConfig(config) {
  */
 export async function apply(ctx, config = {}) {
   const cfg = normalizeConfig(config)
-  const flows = new Map()
+  // Process-wide: a plugin reload must not leave an old guard reading a stale,
+  // still-locked record — that would lock every write tool until the window
+  // restarts, with no tool left able to clear it.
+  const flows = globalThis[FLOW_REGISTRY] instanceof Map
+    ? globalThis[FLOW_REGISTRY]
+    : (globalThis[FLOW_REGISTRY] = new Map())
   const guarded = new WeakSet()
   const disposers = []
 
@@ -311,6 +324,7 @@ export async function apply(ctx, config = {}) {
         lastQuestion: '',
         contextLimit: 5,
         escalated: false,
+        timing: null,
       }
     }
     return flow.side
@@ -329,7 +343,13 @@ export async function apply(ctx, config = {}) {
       note: side.note,
       contextLimit: side.contextLimit,
       canRefine: side.status === 'idle' && side.lastQuestion !== '' && side.contextLimit < 30,
-      messages: side.messages.map((message) => ({ id: message.id, role: message.role, text: message.text })),
+      timing: side.timing,
+      messages: side.messages.map((message) => ({
+        id: message.id,
+        role: message.role,
+        text: message.text,
+        images: Array.isArray(message.images) ? message.images : [],
+      })),
       question: flow.pending ? flow.pending.question : '',
       pending: Boolean(flow.pending),
     }
@@ -383,9 +403,55 @@ export async function apply(ctx, config = {}) {
    *   `limit` is how many recent messages to attach, `replace` overwrites the
    *   last answer instead of adding a bubble, `escalated` marks the wider retry.
    */
+  /**
+   * Reasoning effort for side answers and the probe.
+   *
+   * The session's own route runs at `reasoningEffort: high` on some models; with
+   * thinking on, the model streams only `reasoning-delta` for tens of seconds
+   * while `text-delta` stays empty, so the panel sits on "正在请求模型…" and a
+   * 96-token probe can finish with zero text. Side answers are short
+   * explanations, so they run with thinking off and start streaming at once.
+   */
+  const SIDE_REASONING_EFFORT = 'off'
+
+  /**
+   * Write one line of side-answer diagnostics to the OS temp directory.
+   *
+   * The side answer runs outside the session, so nothing about it reaches the
+   * session log; when it stalls there is no other evidence to read. This log is
+   * best-effort and never throws into the answer path.
+   * @param {object} event Structured record to append.
+   */
+  const sideDebug = (event) => {
+    try {
+      const file = path.join(process.env.TEMP || process.env.TMP || '.', 'requirement-aligner-side.log')
+      void fsp.appendFile(file, `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`)
+    } catch {
+      /* diagnostics must never break the answer */
+    }
+  }
+
+  /** How long the side answer waits for its first chunk before giving up. */
+  const SIDE_FIRST_CHUNK_TIMEOUT_MS = 15000
+
+  /**
+   * Side-chat polls arrive every 150ms. Log the first few, every fortieth, and
+   * any poll whose status or accumulated answer length changed: once the
+   * diagnostic file is cleared the counter is already past the prefix, so
+   * change-driven lines are what tell a frozen panel from a broken transport.
+   */
+  let statePollCount = 0
+  let lastPollSnapshot = null
+
   const startSideAnswer = (agent, flow, text, options = {}) => {
     const side = sideOf(flow)
     const session = sessionOf(agent)
+    let sessionId
+    try {
+      sessionId = typeof session?.id === 'string' ? session.id : undefined
+    } catch {
+      sessionId = undefined
+    }
     let route = null
     try {
       route = session?.requestHeader?.()?.config ?? null
@@ -395,10 +461,18 @@ export async function apply(ctx, config = {}) {
     const llm = ctx.get('llm')
     const stamp = Date.now()
     const replace = options.replace === true
+    const images = Array.isArray(options.images) ? options.images : []
     side.lastQuestion = text
     side.contextLimit = Number.isFinite(options.limit) && options.limit > 0 ? Math.floor(options.limit) : 5
     if (options.escalated === true) side.escalated = true
-    if (!replace) side.messages.push({ id: `u${stamp}`, role: 'user', text })
+    if (!replace) {
+      side.messages.push({
+        id: `u${stamp}`,
+        role: 'user',
+        text,
+        images: images.map((image) => ({ name: image.name, dataUrl: image.dataUrl })),
+      })
+    }
     if (!llm || typeof llm.stream !== 'function' || !route?.provider || !route?.model) {
       side.status = 'error'
       side.error = '侧栏暂不可用：取不到当前会话的模型路由。'
@@ -416,6 +490,7 @@ export async function apply(ctx, config = {}) {
     target.text = ''
     if (!existing) side.messages.push(target)
     side.error = ''
+    side.stopped = false
     side.status = 'streaming'
     const controller = new AbortController()
     side.abort = controller
@@ -442,17 +517,119 @@ export async function apply(ctx, config = {}) {
       `\n用户这次的问题：${text}`,
     ].filter(Boolean).join('\n')
     const timeout = setTimeout(() => controller.abort(), Math.max(30000, Number(cfg.sideAnswerTimeoutMs) || 120000))
+    side.timing = {
+      startedAt: Date.now(),
+      firstChunkAt: null,
+      finishedAt: null,
+      chars: 0,
+      model: `${route.provider}/${route.model}`,
+      images: images.length,
+    }
+    const buildContent = (withImages) => {
+      const blocks = [{ type: 'text', text: prompt }]
+      if (withImages) {
+        for (const image of images) {
+          if (image?.ref) blocks.push({ type: 'image', attachment: image.ref })
+        }
+      }
+      return blocks
+    }
     ;(async () => {
+      let stalled = false
+      const run = async (withImages) => {
+        const startedAt = Date.now()
+        let chunks = 0
+        const types = {}
+        // A provider that accepts the request but never answers leaves the
+        // panel on "正在请求模型…" forever; abort and say so instead.
+        const abortOnStall = setTimeout(() => {
+          if (chunks > 0) return
+          stalled = true
+          sideDebug({ stage: 'watchdog', ms: Date.now() - startedAt, sessionId })
+          controller.abort(new Error('侧栏首字超时'))
+        }, SIDE_FIRST_CHUNK_TIMEOUT_MS)
+        try {
+          const stream = llm.stream({
+            provider: route.provider,
+            model: route.model,
+            reasoningEffort: SIDE_REASONING_EFFORT,
+            sessionId,
+            purpose: 'requirement-aligner-side',
+            maxTokens: 700,
+            system,
+            messages: [{ role: 'user', content: buildContent(withImages) }],
+            signal: controller.signal,
+          })
+          sideDebug({
+            stage: 'stream-created',
+            ms: Date.now() - startedAt,
+            sessionId,
+            route: `${route.provider}/${route.model}`,
+            promptChars: prompt.length,
+            withImages,
+          })
+          let finish = null
+          for await (const chunk of stream) {
+            chunks += 1
+            const type = typeof chunk?.type === 'string' ? chunk.type : 'unknown'
+            types[type] = (types[type] ?? 0) + 1
+            if (chunks <= 5) {
+              sideDebug({
+                stage: 'chunk',
+                n: chunks,
+                type,
+                chars: typeof chunk?.text === 'string' ? chunk.text.length : 0,
+                ms: Date.now() - startedAt,
+              })
+            }
+            if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
+              if (side.timing && side.timing.firstChunkAt === null) side.timing.firstChunkAt = Date.now()
+              target.text += chunk.text
+              if (side.timing) side.timing.chars = target.text.length
+            } else if (chunk?.type === 'finish') {
+              finish = chunk.reason ?? null
+            }
+          }
+          sideDebug({
+            stage: 'loop-end',
+            ms: Date.now() - startedAt,
+            chunks,
+            types,
+            finish: finish === null ? null : (finish?.kind ?? String(finish)),
+          })
+          // Provider/transport failures end the stream as a terminal `finish`
+          // chunk rather than a throw; without this the bubble would stay empty.
+          throwFinishFailure(finish)
+        } catch (error) {
+          sideDebug({
+            stage: 'run-error',
+            ms: Date.now() - startedAt,
+            chunks,
+            types,
+            message: messageOf(error),
+          })
+          throw error
+        } finally {
+          clearTimeout(abortOnStall)
+        }
+      }
       try {
-        const stream = llm.stream({
-          provider: route.provider,
-          model: route.model,
-          system,
-          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-          signal: controller.signal,
-        })
-        for await (const chunk of stream) {
-          if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') target.text += chunk.text
+        try {
+          await run(images.length > 0)
+        } catch (streamError) {
+          const rejectedImages = images.length > 0 && /UNSUPPORTED_CONTENT|does not support images?|image input/i.test(messageOf(streamError))
+          if (!rejectedImages) throw streamError
+          side.note = '当前模型不支持看图，这次只按文字回答。'
+          target.text = ''
+          if (side.timing) side.timing.firstChunkAt = null
+          await run(false)
+        }
+        if (side.stopped) {
+          side.stopped = false
+          side.status = 'idle'
+          side.note = target.text.trim() === '' ? '已停止生成。' : '已停止生成，保留已出现的文字。'
+          sideDebug({ stage: 'stopped', chars: target.text.length })
+          return
         }
         if (side.status !== 'error') side.status = 'idle'
         if (
@@ -464,16 +641,136 @@ export async function apply(ctx, config = {}) {
           side.escalated = true
           side.note = '上下文不够，已自动带最近 30 条重答'
           startSideAnswer(agent, flow, side.lastQuestion, { limit: 30, replace: true, escalated: true })
+        } else if (side.status === 'idle' && target.text.trim() === '') {
+          side.note = '模型这次没有返回文本，可以在下方再问一次。'
+          target.text = '（这次没有返回文本，可以再问一次，或直接作答。）'
         }
       } catch (streamError) {
+        if (side.stopped) {
+          side.stopped = false
+          side.status = 'idle'
+          side.note = target.text.trim() === '' ? '已停止生成。' : '已停止生成，保留已出现的文字。'
+          sideDebug({ stage: 'stopped', chars: target.text.length })
+          return
+        }
         side.status = 'error'
-        side.error = streamError?.message ?? String(streamError)
-        if (target.text === '') target.text = '（这次回答中断了，可以再问一次，或直接作答。）'
+        const stalledNow = stalled && target.text.trim() === ''
+        side.error = stalledNow
+          ? `模型 ${Math.round(SIDE_FIRST_CHUNK_TIMEOUT_MS / 1000)} 秒没有任何返回，已中止。再问一次通常就好；如果每次都这样，说明当前模型路由不可用。`
+          : streamError?.message ?? String(streamError)
+        sideDebug({ stage: 'side-error', stalled: stalledNow, message: side.error })
+        if (target.text === '') {
+          target.text = stalledNow
+            ? '（模型没有返回内容，已中止。可以在下方再问一次。）'
+            : '（这次回答中断了，可以再问一次，或直接作答。）'
+        }
       } finally {
         clearTimeout(timeout)
         side.abort = null
+        if (side.timing) side.timing.finishedAt = Date.now()
       }
     })()
+  }
+
+  /**
+   * Persist pasted images and hand back LLM-ready references.
+   *
+   * The browser already downscaled them; what is left is storing the bytes in
+   * the attachment service, which is also what keeps them out of the session
+   * log (only an opaque reference travels there).
+   *
+   * @param {Array<{mediaType: string, name: string, dataUrl: string}>} images
+   * @returns {{images: Array<{ref: object, dataUrl: string, name: string}>, rejected: Array<{index: number, reason: string}>}}
+   */
+  const saveSideImages = (images) => {
+    const saved = []
+    const rejected = []
+    if (images.length === 0) return { images: saved, rejected }
+    const service = ctx.get('attachments')
+    if (!service || typeof service.saveImage !== 'function') {
+      return { images: saved, rejected: [{ index: 0, reason: '当前 Harness 版本不支持保存图片。' }] }
+    }
+    images.forEach((image, index) => {
+      try {
+        const decoded = decodeDataUrl(image.dataUrl)
+        if (!decoded) throw new Error('图片数据无法解码。')
+        const ref = service.saveImage({
+          data: decoded.bytes,
+          mediaType: decoded.mediaType,
+          name: image.name || `side-${Date.now()}-${index}.${decoded.mediaType.split('/')[1]}`,
+        })
+        saved.push({ ref, dataUrl: image.dataUrl, name: image.name })
+      } catch (error) {
+        rejected.push({ index, reason: messageOf(error) })
+      }
+    })
+    return { images: saved, rejected }
+  }
+
+  /**
+   * Call the model once, outside any modal, and report what actually happened.
+   *
+   * The side panel is the only place that calls `llm.stream` on the user's
+   * behalf; when it shows nothing, this probe separates "the model is slow"
+   * from "the call was rejected", which a screenshot cannot do.
+   *
+   * @param {object} agent The live agent.
+   * @param {object|null} route The session's current `LlmCallConfig`.
+   * @param {string} [question] Text to ask; a fixed prompt is used otherwise.
+   * @returns {Promise<object>} Timing and the first characters of the answer.
+   */
+  const probeModel = async (agent, route, question) => {
+    const started = Date.now()
+    let firstChunkAt = 0
+    let text = ''
+    const llm = ctx.get('llm')
+    if (!llm || typeof llm.stream !== 'function') return { ok: false, ms: 0, error: 'llm service unavailable' }
+    if (!route?.provider || !route?.model) return { ok: false, ms: 0, error: 'model route unavailable' }
+    const prompt = typeof question === 'string' && question.trim() !== ''
+      ? question.trim()
+      : '用一句话说明什么是流式回答。'
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 30000)
+    try {
+      const stream = llm.stream({
+        provider: route.provider,
+        model: route.model,
+        sessionId: sessionOf(agent)?.id,
+        purpose: 'requirement-aligner-probe',
+        reasoningEffort: SIDE_REASONING_EFFORT,
+        maxTokens: 256,
+        signal: controller.signal,
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      })
+      let finish = null
+      for await (const chunk of stream) {
+        if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
+          if (firstChunkAt === 0) firstChunkAt = Date.now()
+          text += chunk.text
+        } else if (chunk?.type === 'finish') {
+          finish = chunk.reason ?? null
+        }
+      }
+      throwFinishFailure(finish)
+      return {
+        ok: text.trim() !== '',
+        ms: Date.now() - started,
+        firstChunkMs: firstChunkAt === 0 ? null : firstChunkAt - started,
+        chars: text.length,
+        text: text.slice(0, 200),
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        ms: Date.now() - started,
+        firstChunkMs: firstChunkAt === 0 ? null : firstChunkAt - started,
+        chars: text.length,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        text: text.slice(0, 200),
+      }
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /**
@@ -672,6 +969,14 @@ export async function apply(ctx, config = {}) {
       const flow = flowOf(id)
       const action = String(args?.action ?? '')
       if (action === 'ask' && args?.dry_run === true) {
+        const route = (() => {
+          try {
+            return sessionOf(agent)?.requestHeader?.()?.config ?? null
+          } catch {
+            return null
+          }
+        })()
+        const probe = await probeModel(agent, route, args?.question)
         return {
           uiReady: uiFresh(id),
           uiTtlMs: cfg.uiTtlMs,
@@ -680,14 +985,8 @@ export async function apply(ctx, config = {}) {
           planService: Boolean(ctx.get('planMode')),
           planCommand: Boolean(ctx.commands?.find?.(agent, 'plan')),
           llmService: Boolean(ctx.get('llm')),
-          modelRoute: (() => {
-            try {
-              const route = sessionOf(agent)?.requestHeader?.()?.config
-              return route?.provider && route?.model ? `${route.provider}/${route.model}` : null
-            } catch {
-              return null
-            }
-          })(),
+          modelRoute: route?.provider && route?.model ? `${route.provider}/${route.model}` : null,
+          probe,
         }
       }
       if ((action === 'ask' || action === 'report') && !uiFresh(id)) throw new Error(UI_MISSING)
@@ -710,12 +1009,29 @@ export async function apply(ctx, config = {}) {
           }
           if (payload.verb === 'question') {
             const text = String(payload.custom || '').trim()
-            if (text === '') return { kind: 'error', text: '问题不能为空。' }
+            const incoming = Array.isArray(payload.images) ? payload.images : []
+            if (text === '' && incoming.length === 0) return { kind: 'error', text: '问题不能为空（也可以贴一张图）。' }
             if (sideOf(flow).status === 'streaming') {
               return { kind: 'error', text: '上一条回答还在生成，请稍等一下。' }
             }
-            startSideAnswer(exec.agent, flow, text)
-            return { kind: 'success', text: '已把问题发给侧栏助手，回答会直接显示在弹窗里。' }
+            const stored = saveSideImages(incoming)
+            if (incoming.length > 0 && stored.images.length === 0) {
+              return { kind: 'error', text: `图片没存下来：${stored.rejected[0]?.reason ?? '未知原因'}` }
+            }
+            startSideAnswer(exec.agent, flow, text === '' ? '（见附图）' : text, { images: stored.images })
+            const dropped = stored.rejected.length > 0 ? `（${stored.rejected.length} 张图片被丢弃：${stored.rejected[0].reason}）` : ''
+            return { kind: 'success', text: `已把问题发给侧栏助手，回答会直接显示在弹窗里。${dropped}` }
+          }
+          if (payload.verb === 'stop') {
+            const side = sideOf(flow)
+            if (side.status !== 'streaming') return { kind: 'success', text: '当前没有正在生成的回答。' }
+            side.stopped = true
+            try {
+              side.abort?.abort(new Error('用户停止生成'))
+            } catch {
+              /* the stream is already settling */
+            }
+            return { kind: 'success', text: '已停止生成，保留已经出现的文字。' }
           }
           if (payload.verb === 'refine') {
             const side = sideOf(flow)
@@ -853,6 +1169,7 @@ export async function apply(ctx, config = {}) {
       if (!parsed.ok) return { kind: 'error', text: parsed.error }
       const payload = parsed.value
       const ticket = flow?.pending
+      sideDebug({ stage: 'answer-cmd', verb: payload.verb, callId: payload.callId, hasFlow: Boolean(flow), hasTicket: Boolean(ticket) })
       if (!ticket || ticket.callId !== payload.callId) {
         return { kind: 'error', text: '该弹窗已失效（可能已超时或已完成），请让 AI 重新发起需求对齐。' }
       }
@@ -905,6 +1222,21 @@ export async function apply(ctx, config = {}) {
     recordInput: false,
     handler(invocation) {
       const flow = flows.get(sessionIdOf(invocation.agent))
+      const status = flow ? sideOf(flow).status : null
+      const chars = flow ? sideOf(flow).messages.reduce((sum, message) => sum + message.text.length, 0) : 0
+      const previous = lastPollSnapshot
+      statePollCount += 1
+      if (statePollCount <= 3 || !previous || previous.status !== status || previous.chars !== chars || statePollCount % 40 === 0) {
+        lastPollSnapshot = { status, chars }
+        sideDebug({
+          stage: 'state-poll',
+          n: statePollCount,
+          hasFlow: Boolean(flow),
+          status,
+          chars,
+          delta: previous ? chars - previous.chars : chars,
+        })
+      }
       if (!flow) return { kind: 'error', text: '当前会话没有进行中的需求对齐。' }
       return { kind: 'success', text: JSON.stringify(sideSnapshot(flow)) }
     },
@@ -934,23 +1266,38 @@ export async function apply(ctx, config = {}) {
     ctx.logger?.warn?.(`[requirement-aligner] 系统提示词段落注册失败：${messageOf(error)}`)
   }
 
+  const guardDisposers = []
   const installGuard = (agent) => {
     if (!agent || guarded.has(agent)) return
     guarded.add(agent)
     try {
       const dispose = agent.ctx.tools.guard((execution) => {
         const flow = flows.get(sessionIdOf(agent))
-        if (!flow?.locked) return undefined
+        // No live ticket means no modal is waiting: fail open so a stale guard
+        // can never leave every write tool blocked until the window restarts.
+        if (!flow?.locked || !flow.pending) return undefined
         if (isReadOnlyTool(execution?.name, cfg)) return undefined
         return `需求对齐进行中：工具「${execution?.name}」已被只读隔离封锁。`
           + '弹窗未确认前禁止写文件与执行命令（仅允许读取、搜索与提问）；用户点击「确认开工」后自动解除。'
       })
-      agent.ctx.effect(() => dispose)
+      guardDisposers.push(dispose)
     } catch (error) {
       guarded.delete(agent)
       ctx.logger?.warn?.(`[requirement-aligner] 只读隔离安装失败：${messageOf(error)}`)
     }
   }
+
+  // Guards live on `agent.ctx`, which outlives this plugin instance; without
+  // this teardown a reload would stack one stale guard per load.
+  ctx.effect(() => () => {
+    for (const dispose of guardDisposers.splice(0)) {
+      try {
+        dispose()
+      } catch {
+        /* already disposed */
+      }
+    }
+  })
 
   ctx.on('agent/created', ({ agent }) => {
     installGuard(agent)

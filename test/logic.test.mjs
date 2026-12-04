@@ -22,10 +22,12 @@ import {
   TOOL_NAME,
   composeReport,
   compileSchemaNode,
+  decodeDataUrl,
   digestMessages,
   foldProjection,
   initialState,
   isReadOnlyTool,
+  normalizeImages,
   normalizeOptions,
   parameterJsonSchema,
   parseAnswerLine,
@@ -33,6 +35,7 @@ import {
   mergeReport,
   needsMoreContext,
   roundsRemaining,
+  throwFinishFailure,
   validateAsk,
   validateReport,
 } from '../src/logic.js'
@@ -144,7 +147,61 @@ test('parseAnswerLine round-trips a confirm payload', () => {
   const payload = { callId: 'call-1', verb: 'confirm', selected: [], custom: '' }
   const parsed = parseAnswerLine(JSON.stringify(payload))
   assert.equal(parsed.ok, true)
-  assert.deepEqual(parsed.value, { callId: 'call-1', verb: 'confirm', selected: [], custom: '' })
+  assert.deepEqual(parsed.value, {
+    callId: 'call-1',
+    verb: 'confirm',
+    selected: [],
+    custom: '',
+    images: [],
+    rejectedImages: [],
+  })
+})
+
+test('parseAnswerLine keeps a valid pasted image and drops unsupported ones', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const parsed = parseAnswerLine(JSON.stringify({
+    callId: 'c',
+    verb: 'question',
+    custom: '这张图里的按钮是什么？',
+    images: [
+      { name: 'shot.png', dataUrl: png },
+      { name: 'bad.svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+' },
+    ],
+  }))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.value.images.length, 1)
+  assert.equal(parsed.value.images[0].mediaType, 'image/png')
+  assert.equal(parsed.value.images[0].name, 'shot.png')
+  assert.equal(parsed.value.rejectedImages.length, 1)
+  assert.match(parsed.value.rejectedImages[0].reason, /data URL|受支持/u)
+})
+
+test('normalizeImages caps the count and the payload size', () => {
+  const tiny = 'data:image/png;base64,iVBORw0KGgo='
+  const many = normalizeImages([
+    { dataUrl: tiny },
+    { dataUrl: tiny },
+    { dataUrl: tiny },
+    { dataUrl: tiny },
+  ])
+  assert.equal(many.images.length, 3)
+  assert.equal(many.rejected.length, 1)
+  assert.match(many.rejected[0].reason, /最多/u)
+
+  const heavy = normalizeImages([{ dataUrl: `data:image/jpeg;base64,${'A'.repeat(4000)}` }], { maxBytes: 1000 })
+  assert.equal(heavy.images.length, 0)
+  assert.match(heavy.rejected[0].reason, /MB|MB。/u)
+
+  assert.deepEqual(normalizeImages(undefined), { images: [], rejected: [] })
+  assert.deepEqual(normalizeImages([null]), { images: [], rejected: [{ index: 0, reason: '图片项必须是对象。' }] })
+})
+
+test('decodeDataUrl turns an accepted data URL into bytes', () => {
+  const decoded = decodeDataUrl('data:image/webp;base64,aGVsbG8=')
+  assert.equal(decoded.mediaType, 'image/webp')
+  assert.deepEqual(Array.from(decoded.bytes), [104, 101, 108, 108, 111])
+  assert.equal(decodeDataUrl('data:text/plain;base64,aGVsbG8='), null)
+  assert.equal(decodeDataUrl('not a data url'), null)
 })
 
 test('parseAnswerLine defaults verb and keeps custom text', () => {
@@ -486,4 +543,19 @@ test('digestMessages skips empty messages, honours the limit and truncates long 
   assert.equal(digestMessages(events, 1), `- 用户：${`${long.slice(0, 600)}…`}`)
   assert.equal(digestMessages([]), '')
   assert.equal(digestMessages(undefined), '')
+})
+
+test('throwFinishFailure re-throws a terminal error finish chunk with its code and status', () => {
+  assert.throws(
+    () => throwFinishFailure({ kind: 'error', failure: { code: 'AUTH', message: 'no API key', status: 401 } }),
+    /模型调用失败 \[AUTH\]（HTTP 401）：no API key/u,
+  )
+  assert.throws(() => throwFinishFailure({ kind: 'aborted', failure: { code: 'ABORTED', message: 'aborted' } }), /模型调用被中断/u)
+  assert.throws(() => throwFinishFailure({ kind: 'error' }), /未知原因/u)
+})
+
+test('throwFinishFailure ignores successful, tool-call, max-token and absent finishes', () => {
+  for (const reason of [null, undefined, {}, { kind: 'stop' }, { kind: 'tool-calls' }, { kind: 'max-tokens' }, 'stop']) {
+    assert.doesNotThrow(() => throwFinishFailure(reason))
+  }
 })

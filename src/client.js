@@ -63,6 +63,8 @@ window.__ModuleLoader__.load({
 .reqalign-aside-btn{width:100%;margin-top:6px;padding:6px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l3,rgba(255,255,255,.16));background:transparent;color:inherit;font:inherit;font-size:12.5px;cursor:pointer}
 .reqalign-aside-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06))}
 .reqalign-aside-btn[disabled]{opacity:.5;cursor:progress}
+.reqalign-aside-send .reqalign-aside-stop{width:auto;margin-top:0;padding:8px 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-l3,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-danger,#ff7a7a);font:inherit;font-size:12.5px;cursor:pointer}
+.reqalign-aside-send .reqalign-aside-stop:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06))}
 .reqalign-refine{margin-top:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l3,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-link,#7aa2ff);font:inherit;font-size:12px;cursor:pointer}
 .reqalign-refine:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06))}
 .reqalign-aside-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -81,6 +83,31 @@ window.__ModuleLoader__.load({
 .reqalign-notice{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:12.5px;color:var(--dsw-alias-state-success-primary,#4ec9a0);background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#4ec9a0) 12%,transparent)}
 .reqalign-report h3{margin:14px 0 4px;font-size:13px;color:var(--dsw-alias-label-secondary,#aab2c2)}
 .reqalign-report ul{margin:4px 0;padding-left:20px}
+.reqalign-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.reqalign-thumb{position:relative;width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid var(--dsw-alias-border-l3,rgba(255,255,255,.16))}
+.reqalign-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.reqalign-thumb-del{position:absolute;top:1px;right:1px;width:16px;height:16px;line-height:14px;padding:0;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:12px;cursor:pointer}
+.reqalign-bubble-thumbs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px}
+.reqalign-card{animation:reqalign-in .16s ease-out}
+@keyframes reqalign-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.reqalign-btn:focus-visible,.reqalign-option:focus-visible,.reqalign-aside-btn:focus-visible,.reqalign-aside-stop:focus-visible,.reqalign-aside-close:focus-visible,.reqalign-toggle:focus-visible,.reqalign-refine:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#7aa2ff);outline-offset:2px}
+.reqalign-scroll{scrollbar-width:thin;overscroll-behavior:contain}
+@media (max-width:720px){
+  .reqalign-overlay{padding:8px 8px 96px}
+  .reqalign-card{width:100%;max-height:84vh;padding:16px 14px 12px}
+  .reqalign-cols{grid-template-columns:minmax(0,1fr)}
+  .reqalign-aside{width:100%;max-height:none;border-left:0;padding-left:0;margin-top:12px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1))}
+  .reqalign-chat{max-height:180px}
+}
+@media (prefers-reduced-motion:reduce){.reqalign-card{animation:none}}
+.reqalign-bubble-thumb{max-width:96px;max-height:72px;border-radius:6px;object-fit:cover;display:block}
+.reqalign-wait{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary,#aab2c2);font-size:12.5px}
+.reqalign-wait-time{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#8a93a6);font-size:12px}
+.reqalign-dots{display:inline-flex;gap:3px;align-items:center}
+.reqalign-dots i{width:4px;height:4px;border-radius:50%;background:currentColor;display:block;animation:reqalign-blink 1s infinite ease-in-out}
+.reqalign-dots i:nth-child(2){animation-delay:.16s}
+.reqalign-dots i:nth-child(3){animation-delay:.32s}
+@keyframes reqalign-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 `
 
     /**
@@ -143,18 +170,48 @@ window.__ModuleLoader__.load({
         }
 
         /**
-         * Pull the command outcome out of a Remote response. The RPC usually
-         * wraps it as `{commandId, result}`, but some build combinations hand
-         * back the bare outcome; treating the wrapper as mandatory turned a
-         * successful execution into a bogus "命令未送达".
+         * Build the error a failed Remote call raises.
+         *
+         * A `{ ok: false }` envelope carries the failure in `error` (or in
+         * `value.failure` on some faces). Folding it into "no result" is what
+         * turned a rejected call into an endless "正在请求模型…", so the failure
+         * is raised with whatever code and message the Host supplied.
+         * @param {any} response Remote response with `ok: false`.
+         * @returns {Error} Error carrying the remote code when there is one.
+         */
+        function failureOf(response) {
+          const failure = response.error ?? (response.value && response.value.failure) ?? {}
+          const code = typeof failure.code === 'string' && failure.code !== '' ? failure.code : ''
+          const message = typeof failure.message === 'string' && failure.message !== ''
+            ? failure.message
+            : '宿主拒绝了这次调用'
+          return new Error(code === '' ? message : `${message} [${code}]`)
+        }
+
+        /**
+         * Pull the command outcome out of a Remote response.
+         *
+         * The Remote face answers `{ ok, value: { commandId, result } }`, while
+         * older/simpler faces hand back `{ result }` or the bare outcome. Every
+         * shape is accepted here — reading only `response.result` is exactly
+         * what made the side panel ignore a finished answer and spin forever.
          * @param {unknown} response Remote response.
          * @returns {{kind: 'success' | 'error', text?: string} | undefined} Outcome.
+         * @throws {Error} When the envelope reports `ok: false`.
          */
         function extractResult(response) {
           if (!response || typeof response !== 'object') return undefined
-          const wrapped = response.result
-          if (wrapped && typeof wrapped === 'object' && typeof wrapped.kind === 'string') return wrapped
-          if (typeof response.kind === 'string') return response
+          if (response.ok === false) throw failureOf(response)
+          const value = response.value
+          const layers = [
+            value && typeof value === 'object' ? value.result : undefined,
+            value,
+            response.result,
+            response,
+          ]
+          for (const layer of layers) {
+            if (layer && typeof layer === 'object' && typeof layer.kind === 'string') return layer
+          }
           return undefined
         }
 
@@ -168,6 +225,65 @@ window.__ModuleLoader__.load({
           const result = extractResult(response)
           if (!result) console.warn('[requirement-aligner] unexpected answer response', response)
           return result
+        }
+
+        /**
+         * Shrink one pasted picture before it is sent: a phone screenshot is
+         * several megabytes, and the Host only needs enough detail to read it.
+         * @param {string} dataUrl Original data URL.
+         * @returns {Promise<string>} Downscaled JPEG data URL, or '' when unreadable.
+         */
+        function downscale(dataUrl) {
+          return new Promise((resolve) => {
+            const image = document.createElement('img')
+            image.onload = () => {
+              const longest = Math.max(image.width, image.height)
+              const scale = longest > 0 ? Math.min(1, 1280 / longest) : 1
+              const canvas = document.createElement('canvas')
+              canvas.width = Math.max(1, Math.round(image.width * scale))
+              canvas.height = Math.max(1, Math.round(image.height * scale))
+              const context = canvas.getContext('2d')
+              if (!context) {
+                resolve(dataUrl)
+                return
+              }
+              context.drawImage(image, 0, 0, canvas.width, canvas.height)
+              try {
+                resolve(canvas.toDataURL('image/jpeg', 0.82))
+              } catch {
+                resolve(dataUrl)
+              }
+            }
+            image.onerror = () => resolve('')
+            image.src = dataUrl
+          })
+        }
+
+        /** Hard cap on pasted pictures, mirroring the Host-side limit. */
+        const MAX_IMAGES = 3
+
+        /**
+         * Turn files dropped or pasted into the answer box into previews the
+         * Host can store.
+         * @param {FileList | File[] | null} files Browser files.
+         * @returns {Promise<Array<{id: string, name: string, dataUrl: string}>>}
+         */
+        async function readFiles(files) {
+          const picked = Array.from(files || []).filter((file) => /^image\//.test(file.type)).slice(0, MAX_IMAGES)
+          const out = []
+          for (const file of picked) {
+            const raw = await new Promise((resolve) => {
+              const reader = new FileReader()
+              reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+              reader.onerror = () => resolve('')
+              reader.readAsDataURL(file)
+            })
+            if (raw === '') continue
+            const dataUrl = await downscale(raw)
+            if (dataUrl === '') continue
+            out.push({ id: `${Date.now()}-${out.length}`, name: file.name || '粘贴的图片', dataUrl })
+          }
+          return out
         }
 
         /**
@@ -204,10 +320,17 @@ window.__ModuleLoader__.load({
           const [picked, setPicked] = useState([])
           const [chatInput, setChatInput] = useState('')
           const [chat, setChat] = useState({ status: 'idle', messages: [], error: '', note: '', contextLimit: 0, canRefine: false })
+          const [attached, setAttached] = useState([])
+          const [sentAt, setSentAt] = useState(0)
+          const [waitTick, setWaitTick] = useState(0)
+          const [wantPoll, setWantPoll] = useState(false)
           const [asideOpen, setAsideOpen] = useState(false)
           const openedRef = useRef('')
           const readyRef = useRef('')
           const firstButtonRef = useRef(null)
+          // Consecutive failed state polls; three in a row mean the panel is
+          // out of step with the Host and must say so instead of spinning.
+          const syncFailuresRef = useRef(0)
 
           // Tell the Host this page can actually render a modal.
           useEffect(() => {
@@ -266,6 +389,33 @@ window.__ModuleLoader__.load({
           }
 
           /**
+           * Record one failed state sync. Three failures in a row mean the
+           * panel will never catch up (stale page or a changed protocol), so
+           * polling stops and the reason is shown instead of an endless
+           * "正在请求模型…".
+           * @param {unknown} syncError Failure of this attempt.
+           * @returns {void}
+           */
+          const noteSyncFailure = (syncError) => {
+            const count = syncFailuresRef.current + 1
+            syncFailuresRef.current = count
+            const detail = messageOf(syncError)
+            if (count >= 3) {
+              setWantPoll(false)
+              // Stop the elapsed-time repaint too: nothing is streaming any
+              // more, and a live 200ms interval would outlive the panel.
+              setSentAt(0)
+              setChat((current) => ({
+                ...current,
+                status: current.status === 'streaming' ? 'idle' : current.status,
+                error: `与宿主的状态同步失败（连续 ${count} 次）：${detail}。请刷新页面后重新打开侧栏。`,
+              }))
+              return
+            }
+            setChat((current) => ({ ...current, error: `与宿主的状态同步失败（第 ${count} 次）：${detail}，正在重试…` }))
+          }
+
+          /**
            * Pull the live side-chat state from the Host. The answer streams in
            * Host memory (not session events), so polling is the only channel.
            * @returns {Promise<void>}
@@ -276,8 +426,11 @@ window.__ModuleLoader__.load({
               if (!commands || typeof commands.execute !== 'function' || !sessionId) return
               const response = await commands.execute(sessionId, `/${SIDE_STATE_COMMAND}`, [])
               const result = extractResult(response)
-              if (!result || result.kind !== 'success' || typeof result.text !== 'string') return
+              if (!result || result.kind !== 'success' || typeof result.text !== 'string') {
+                throw new Error(result && result.kind === 'error' ? (result.text || '宿主拒绝了状态查询') : '状态查询的返回无法解析')
+              }
               const live = JSON.parse(result.text)
+              syncFailuresRef.current = 0
               setChat({
                 status: typeof live.status === 'string' ? live.status : 'idle',
                 messages: Array.isArray(live.messages) ? live.messages : [],
@@ -286,25 +439,34 @@ window.__ModuleLoader__.load({
                 contextLimit: Number.isFinite(live.contextLimit) ? live.contextLimit : 0,
                 canRefine: live.canRefine === true,
               })
-            } catch {
-              /* polling is best effort; a failure must never break the modal */
+            } catch (syncError) {
+              /* Keep one bad poll from breaking the modal, but stop hiding it. */
+              noteSyncFailure(syncError)
             }
           }
 
           // While an answer is generating, keep the panel in step with the Host
-          // stream. Polling while idle would only spam the session log with
-          // command lifecycle events, so it stays off outside a generation.
+          // stream. Polling starts the moment a question is sent (the first
+          // token is slow, so waiting for a "streaming" snapshot would race the
+          // Host and leave the panel blank), and stops once the answer lands.
           const streaming = chat.status === 'streaming'
           useEffect(() => {
-            if (callId === null || !asideOpen || !streaming) return undefined
+            if (callId === null || !asideOpen || !wantPoll) return undefined
             let cancelled = false
             let timer = null
+            let elapsed = 0
             const tick = async () => {
               if (cancelled) return
               try {
                 await refreshChat()
               } finally {
-                if (!cancelled) timer = setTimeout(tick, 400)
+                if (cancelled) return
+                elapsed += 150
+                if (elapsed > 120000) {
+                  setWantPoll(false)
+                  return
+                }
+                timer = setTimeout(tick, 150)
               }
             }
             tick()
@@ -312,7 +474,24 @@ window.__ModuleLoader__.load({
               cancelled = true
               if (timer !== null) clearTimeout(timer)
             }
-          }, [callId, asideOpen, streaming])
+          }, [callId, asideOpen, wantPoll])
+
+          // The answer landed: stop polling so an idle panel stays quiet.
+          useEffect(() => {
+            if (!wantPoll) return
+            const answered = chat.messages.some((message) => message.role === 'assistant' && message.text !== '')
+            if (chat.status === 'idle' && answered) {
+              setWantPoll(false)
+              setSentAt(0)
+            }
+          }, [wantPoll, chat.status, chat.messages])
+
+          // Repaint once per 200ms while waiting so the elapsed counter moves.
+          useEffect(() => {
+            if (sentAt === 0) return undefined
+            const timer = setInterval(() => setWaitTick((value) => value + 1), 200)
+            return () => clearInterval(timer)
+          }, [sentAt])
 
           // Opening the panel shows whatever the Host already holds.
           useEffect(() => {
@@ -328,7 +507,7 @@ window.__ModuleLoader__.load({
           }
 
           const send = async (payload) => {
-            if (busy || !sessionId) return
+            if (busy || !sessionId) return null
             setBusy(true)
             setError('')
             setNotice('')
@@ -336,18 +515,20 @@ window.__ModuleLoader__.load({
               const result = await executeAnswer(sessionId, { callId, ...payload })
               if (!result) {
                 setError('命令未送达（弹窗可能已失效），请让 AI 重新发起需求对齐。')
-                return
+                return null
               }
               if (result.kind === 'error') {
                 setError(result.text || '提交失败')
-                return
+                return null
               }
               if (payload.verb === 'confirm' && typeof result.text === 'string' && result.text.startsWith(SAVED_PREFIX)) {
                 openInSidebar(result.text.slice(SAVED_PREFIX.length).trim())
                 setNotice('报告已保存，并已在右侧栏打开。')
               }
+              return result
             } catch (submitError) {
               setError(messageOf(submitError))
+              return null
             } finally {
               setBusy(false)
             }
@@ -356,14 +537,55 @@ window.__ModuleLoader__.load({
           /** Send the aside question; the Host streams the answer in-place. */
           const askAi = async () => {
             const text = chatInput.trim()
-            if (text === '') return
+            const shots = attached.slice(0, MAX_IMAGES)
+            if (text === '' && shots.length === 0) return
             setChatInput('')
-            await send({ verb: 'question', custom: text })
+            setAttached([])
+            // Paint the turn locally first: the first model token can take a
+            // couple of seconds, and a blank panel reads as "it is broken".
+            const stamp = Date.now()
+            setSentAt(stamp)
+            setChat((current) => ({
+              ...current,
+              status: 'streaming',
+              error: '',
+              messages: [
+                ...current.messages,
+                { id: `local-u${stamp}`, role: 'user', text, images: shots },
+                { id: `local-a${stamp}`, role: 'assistant', text: '' },
+              ],
+            }))
+            setWantPoll(true)
+            const delivered = await send({
+              verb: 'question',
+              custom: text,
+              images: shots.map(({ name, dataUrl }) => ({ name, dataUrl })),
+            })
+            if (!delivered) {
+              // The panel must not keep a local "streaming" bubble for a
+              // question the Host never accepted.
+              setWantPoll(false)
+              setSentAt(0)
+              setChat((current) => ({
+                ...current,
+                status: 'idle',
+                error: current.error || '问题没有送达宿主，请重新发送一次。',
+              }))
+              return
+            }
+            await refreshChat()
+          }
+
+          /** Stop the in-flight side answer and keep whatever text arrived. */
+          const stopAnswer = async () => {
+            await send({ verb: 'stop', custom: '' })
             await refreshChat()
           }
 
           const refineAnswer = async () => {
             if (busy) return
+            setSentAt(Date.now())
+            setWantPoll(true)
             await send({ verb: 'refine', custom: '' })
             await refreshChat()
           }
@@ -383,6 +605,9 @@ window.__ModuleLoader__.load({
             }
             const streaming = chat.status === 'streaming'
             const messages = Array.isArray(chat.messages) ? chat.messages : []
+            const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null
+            const waiting = streaming && (lastMessage === null || lastMessage.text === '')
+            const elapsed = sentAt === 0 ? '0.0' : Math.max(0, (Date.now() - sentAt) / 1000).toFixed(1)
             const aside = h('aside', { className: 'reqalign-aside' },
               h('div', { className: 'reqalign-aside-head' },
                 h('p', { className: 'reqalign-label' }, '看不懂？直接问 AI'),
@@ -397,8 +622,25 @@ window.__ModuleLoader__.load({
                 messages.map((message) => h('div', {
                   key: message.id,
                   className: 'reqalign-msg ' + (message.role === 'user' ? 'reqalign-msg-user' : 'reqalign-msg-ai'),
-                }, message.text === '' ? '…' : message.text)),
-                streaming ? h('div', { className: 'reqalign-typing' }, 'AI 正在回答…') : null,
+                },
+                Array.isArray(message.images) && message.images.length > 0
+                  ? h('div', { className: 'reqalign-bubble-thumbs' }, message.images.map((image, index) => h('img', {
+                    key: index,
+                    className: 'reqalign-bubble-thumb',
+                    src: image.dataUrl,
+                    alt: image.name || '图片',
+                  })))
+                  : null,
+                message.text === '' ? '…' : message.text)),
+                waiting
+                  ? h('div', { className: 'reqalign-wait' },
+                    h('span', { className: 'reqalign-wait-label' }, '正在请求模型…'),
+                    h('span', { className: 'reqalign-dots' }, h('i', null), h('i', null), h('i', null)),
+                    h('span', { className: 'reqalign-wait-time' }, `${elapsed}s`))
+                  : null,
+                waiting && Number(elapsed) >= 8
+                  ? h('p', { className: 'reqalign-hint' }, '比平时慢了；可以点右下角「停止」再问一次，或直接作答。')
+                  : null,
                 chat.canRefine
                   ? h('button', {
                     type: 'button',
@@ -410,21 +652,54 @@ window.__ModuleLoader__.load({
               chat.note ? h('p', { className: 'reqalign-hint' }, chat.note) : null,
               chat.contextLimit ? h('p', { className: 'reqalign-hint' }, `已带最近 ${chat.contextLimit} 条上下文 · 可连续追问`) : null,
               chat.error ? h('div', { className: 'reqalign-error' }, chat.error) : null,
+              attached.length > 0
+                ? h('div', { className: 'reqalign-thumbs' }, attached.map((image) => h('div', {
+                  key: image.id,
+                  className: 'reqalign-thumb',
+                },
+                h('img', { src: image.dataUrl, alt: image.name }),
+                h('button', {
+                  type: 'button',
+                  className: 'reqalign-thumb-del',
+                  title: '移除这张图',
+                  onClick: () => setAttached((current) => current.filter((item) => item.id !== image.id)),
+                }, '×'))))
+                : null,
               h('div', { className: 'reqalign-aside-send' },
                 h('textarea', {
                   className: 'reqalign-input',
                   rows: 2,
                   value: chatInput,
                   disabled: streaming,
-                  placeholder: '例如：你说的「范围边界」具体指什么？',
+                  placeholder: '可以贴图提问，例如：你说的「范围边界」具体指什么？',
                   onChange: (event) => setChatInput(event.target.value),
+                  onPaste: (event) => {
+                    const files = event.clipboardData?.files
+                    if (!files || files.length === 0) return
+                    event.preventDefault()
+                    readFiles(files).then((shots) => setAttached((current) => [...current, ...shots].slice(0, MAX_IMAGES)))
+                  },
+                  onDragOver: (event) => event.preventDefault(),
+                  onDrop: (event) => {
+                    const files = event.dataTransfer?.files
+                    if (!files || files.length === 0) return
+                    event.preventDefault()
+                    readFiles(files).then((shots) => setAttached((current) => [...current, ...shots].slice(0, MAX_IMAGES)))
+                  },
                 }),
-                h('button', {
-                  type: 'button',
-                  className: 'reqalign-aside-btn',
-                  disabled: busy || streaming || chatInput.trim() === '',
-                  onClick: () => askAi(),
-                }, streaming ? '回答中…' : '发送')))
+                streaming
+                  ? h('button', {
+                    type: 'button',
+                    className: 'reqalign-aside-stop',
+                    title: '停止生成，保留已出现的文字',
+                    onClick: () => stopAnswer(),
+                  }, '停止')
+                  : h('button', {
+                    type: 'button',
+                    className: 'reqalign-aside-btn',
+                    disabled: busy || (chatInput.trim() === '' && attached.length === 0),
+                    onClick: () => askAi(),
+                  }, '发送')))
             const askToggle = asideOpen
               ? null
               : h('button', {
@@ -567,6 +842,10 @@ window.__ModuleLoader__.load({
                     onClick: () => send({ verb: 'custom', custom: draft }),
                   }, busy ? '提交中…' : '提交回答'))))), document.body)
         }
+
+        // Exposed for the smoke tests: unwrapping the Remote envelope is the
+        // exact seam that silently swallowed finished answers, and it is pure.
+        AlignGate.testHooks = { extractResult, failureOf }
 
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register(
           { name: 'conversation.composer.dock', id: 'requirement-aligner' },

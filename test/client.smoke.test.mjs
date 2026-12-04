@@ -12,6 +12,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+/** Unique query per import so module caching never hides a fresh load. */
+let importSeq = 0
+
 const PROJECTION_KEY = 'requirement-align'
 const READY_COMMAND = 'requirement-align-ready'
 const ANSWER_COMMAND = 'requirement-align-answer'
@@ -77,7 +80,9 @@ function createHarness() {
     commands: {
       async execute(sessionId, line, attachments) {
         executed.push({ sessionId, line, attachments })
-        return { commandId: 'cmd-1', result: { kind: 'success', text: 'ok' } }
+        // The live Remote face answers `{ ok, value: { commandId, result } }`;
+        // the fake must not be kinder than the real thing.
+        return { ok: true, value: { commandId: 'cmd-1', result: { kind: 'success', text: 'ok' } } }
       },
     },
   }
@@ -120,7 +125,7 @@ async function loadClient(harness) {
     throw new Error(`unexpected require(${id})`)
   }
   const url = new URL('../src/client.js', import.meta.url)
-  await import(`${url.href}?t=${Date.now()}`)
+  await import(`${url.href}?t=${++importSeq}`)
   assert.equal(harness.loaded.length, 1, 'client.js must call __ModuleLoader__.load once')
   const options = harness.loaded[0]
   assert.equal(options.id, 'dsh-requirement-aligner')
@@ -361,4 +366,49 @@ test('the side panel offers the wider-context retry and the collapsed toggle', a
   const css = harness.headStyles.map((node) => node.textContent).join('\n')
   assert.match(css, /\.reqalign-refine/)
   assert.match(css, /\.reqalign-chat/)
+  assert.match(css, /\.reqalign-thumbs/)
+  assert.match(css, /\.reqalign-wait/)
+  assert.match(css, /\.reqalign-dots/)
+})
+
+test('the plugin exposes the envelope unwrapping used by the side panel', async () => {
+  const harness = createHarness()
+  const plugin = await loadClient(harness)
+  plugin.apply(harness.ctx)
+  const hooks = harness.ctx.slots.component.testHooks
+  assert.ok(hooks, 'the dock component must expose testHooks')
+  assert.equal(typeof hooks.extractResult, 'function')
+  assert.equal(typeof hooks.failureOf, 'function')
+})
+
+test('extractResult reads the real Remote envelope {ok, value: {commandId, result}}', async () => {
+  const harness = createHarness()
+  const plugin = await loadClient(harness)
+  plugin.apply(harness.ctx)
+  const { extractResult } = harness.ctx.slots.component.testHooks
+  const outcome = { kind: 'success', text: '{"status":"idle","messages":[]}' }
+  assert.deepEqual(extractResult({ ok: true, value: { commandId: 'cmd-1', result: outcome } }), outcome)
+  // Older/simpler faces must keep working.
+  assert.deepEqual(extractResult({ ok: true, value: outcome }), outcome)
+  assert.deepEqual(extractResult({ commandId: 'cmd-1', result: outcome }), outcome)
+  assert.deepEqual(extractResult(outcome), outcome)
+  // A success envelope without an outcome is "no result", not a hang.
+  assert.equal(extractResult({ ok: true, value: { commandId: 'cmd-1' } }), undefined)
+  assert.equal(extractResult(null), undefined)
+})
+
+test('extractResult throws on a rejected call instead of reading as empty', async () => {
+  const harness = createHarness()
+  const plugin = await loadClient(harness)
+  plugin.apply(harness.ctx)
+  const { extractResult } = harness.ctx.slots.component.testHooks
+  assert.throws(
+    () => extractResult({ ok: false, error: { code: 'ERR_BRIDGE', message: '桥接超时' } }),
+    /桥接超时 \[ERR_BRIDGE\]/,
+  )
+  assert.throws(
+    () => extractResult({ ok: false, value: { failure: { message: '会话已关闭' } } }),
+    /会话已关闭/,
+  )
+  assert.throws(() => extractResult({ ok: false }), /宿主拒绝了这次调用/)
 })

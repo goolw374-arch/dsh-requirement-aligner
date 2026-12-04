@@ -175,6 +175,7 @@ dsh plugin --profile desktop add <absolute path to this repo>
 ## Known limitations
 
 - **Triggering depends on the model.** The plugin cannot detect uncertainty. The policy prompt plus the tool description is the strongest constraint the current API allows.
+- **The side panel thinks less.** "Ask AI" calls the model with `reasoningEffort: 'off'` so answers start fast; ask again in the panel when an explanation needs more depth.
 - **Plan mode fallback.** Without the `planMode` service it runs `/plan`; if both fail it returns `planMode: "unavailable"` instead of pretending.
 - **No lock without a UI.** The client half handshakes on mount; without a handshake the tool refuses to lock and tells you to refresh — better than being locked with no modal.
 - **Main session only.** Sub-agents have no user-facing modal; calling from one errors out.

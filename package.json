@@ -45,7 +45,7 @@
     "dsh": "^0.2.1-rc.3 || ^0.2.2-rc.3"
   },
   "scripts": {
-    "test": "node --test test/logic.test.mjs test/client.smoke.test.mjs"
+    "test": "node --test test/logic.test.mjs test/client.smoke.test.mjs test/client.live.test.mjs"
   },
   "dsh": {
     "bundle": {

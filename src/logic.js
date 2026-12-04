@@ -58,6 +58,73 @@ export const MAX_OPTIONS = 3
 /** Default relative path of the persisted report. */
 export const DEFAULT_REQUIREMENTS_FILE = '.dsh/requirements.md'
 
+/** Most images one side-panel answer may carry. */
+export const MAX_IMAGES = 3
+
+/** Largest single image accepted after the browser downscales it. */
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+
+/** Media types the attachment service accepts for images. */
+export const IMAGE_MEDIA_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
+
+/** A valid data URL carrying one of {@link IMAGE_MEDIA_TYPES} as base64. */
+const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/
+
+/**
+ * Take only the images the Host can actually store.
+ *
+ * The browser decides what to paste, so this is the boundary that protects the
+ * attachment service: wrong shapes and oversized payloads are dropped instead
+ * of failing the whole answer.
+ *
+ * @param {unknown} raw The `images` field of an answer payload.
+ * @param {{max?: number, maxBytes?: number}} [limits]
+ * @returns {{images: Array<{mediaType: string, name: string, dataUrl: string}>, rejected: Array<{index: number, reason: string}>}}
+ */
+export function normalizeImages(raw, limits = {}) {
+  const max = Number.isFinite(limits.max) && limits.max >= 0 ? Math.floor(limits.max) : MAX_IMAGES
+  const maxBytes = Number.isFinite(limits.maxBytes) && limits.maxBytes > 0 ? limits.maxBytes : MAX_IMAGE_BYTES
+  const images = []
+  const rejected = []
+  if (!Array.isArray(raw)) return { images, rejected }
+  for (let index = 0; index < raw.length; index += 1) {
+    if (images.length >= max) {
+      rejected.push({ index, reason: `最多只接收 ${max} 张图片。` })
+      continue
+    }
+    const item = raw[index]
+    if (item === null || typeof item !== 'object') {
+      rejected.push({ index, reason: '图片项必须是对象。' })
+      continue
+    }
+    const dataUrl = str(item.dataUrl)
+    const match = IMAGE_DATA_URL.exec(dataUrl)
+    if (match === null) {
+      rejected.push({ index, reason: '图片必须是受支持的 base64 data URL。' })
+      continue
+    }
+    const base64 = match[2]
+    if (Math.floor((base64.length * 3) / 4) > maxBytes) {
+      rejected.push({ index, reason: `单张图片不能超过 ${Math.round(maxBytes / 1024 / 1024)}MB。` })
+      continue
+    }
+    images.push({ mediaType: match[1], name: str(item.name).slice(0, 120), dataUrl })
+  }
+  return { images, rejected }
+}
+
+/**
+ * Split one accepted data URL into the bytes' media type and base64 payload.
+ *
+ * @param {string} dataUrl Value already accepted by {@link normalizeImages}.
+ * @returns {{mediaType: string, base64: string, bytes: Uint8Array} | null}
+ */
+export function decodeDataUrl(dataUrl) {
+  const match = IMAGE_DATA_URL.exec(typeof dataUrl === 'string' ? dataUrl.trim() : '')
+  if (match === null) return null
+  return { mediaType: match[1], base64: match[2], bytes: new Uint8Array(Buffer.from(match[2], 'base64')) }
+}
+
 /**
  * Tools that stay usable while the alignment modal is open. Names mirror the
  * tools this deployment actually exposes (`dsh-ops` file readers, MCP readers,
@@ -215,9 +282,17 @@ export function parseAnswerLine(raw) {
   if (callId === '') return err('答案载荷缺少 callId。')
   const verb = str(payload.verb) || 'select'
   if (!['select', 'custom', 'confirm', 'revise', 'cancel', 'question', 'refine'].includes(verb)) return err(`未知操作：${verb}`)
+  const images = normalizeImages(payload.images)
   return {
     ok: true,
-    value: { callId, verb, selected: strList(payload.selected), custom: str(payload.custom) },
+    value: {
+      callId,
+      verb,
+      selected: strList(payload.selected),
+      custom: str(payload.custom),
+      images: images.images,
+      rejectedImages: images.rejected,
+    },
   }
 }
 
@@ -268,6 +343,31 @@ export function needsMoreContext(text) {
   const value = typeof text === 'string' ? text : ''
   if (value.trim() === '') return false
   return /信息不足|上下文不足|缺少(必要)?的?(信息|上下文|背景)|不(知道|清楚)(你)?(之前|前面|刚才)|无法(判断|确定)(你)?(说的是|指)|需要(更多|补充)的?(上下文|背景)/iu.test(value)
+}
+
+/**
+ * Surface a stream's terminal `finish` reason as a thrown error.
+ *
+ * The LLM service reports adapter, dispatch and iteration failures as a final
+ * `{type:'finish', reason:{kind:'error'|'aborted', failure}}` chunk — it never
+ * throws from the async iterable. Ignoring that chunk leaves the side panel on
+ * an empty bubble with no explanation, so the failure is re-thrown here and
+ * lands in the callers' existing `catch` paths.
+ * @param {unknown} reason The `finish` chunk's reason, if any.
+ * @returns {void}
+ * @throws {Error} When the reason is an error or an abort with a message.
+ */
+export function throwFinishFailure(reason) {
+  if (reason === null || typeof reason !== 'object') return
+  const kind = reason.kind
+  // Finish reasons are merge-extensible: only the two failure kinds throw, and
+  // an unknown kind from a future adapter is treated as a normal finish.
+  if (kind !== 'error' && kind !== 'aborted') return
+  const failure = reason.failure !== null && typeof reason.failure === 'object' ? reason.failure : {}
+  const code = typeof failure.code === 'string' && failure.code !== '' ? ` [${failure.code}]` : ''
+  const status = Number.isFinite(failure.status) ? `（HTTP ${failure.status}）` : ''
+  const message = typeof failure.message === 'string' && failure.message !== '' ? failure.message : '未知原因'
+  throw new Error(`模型调用${kind === 'aborted' ? '被中断' : '失败'}${code}${status}：${message}`)
 }
 
 /**
