@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+### Changed
+
+- 英文显示名改为 **Grill Me**（`locale/en.json` 的 `meta.title`）；中文名与包名不变。
+
 ## [0.1.1] - 2026-12-04
 
 ### Fixed
