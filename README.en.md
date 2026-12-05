@@ -1,4 +1,4 @@
-# dsh-requirement-aligner · Requirement Alignment Gate
+# Grill Me · Requirement Alignment Gate
 
 **When the model is unsure, the request is vague, or you change your mind mid-task, a blocking modal attached to the composer makes it align with you — before it writes any code.**
 
@@ -15,7 +15,7 @@ For [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (desktop
 
 The expensive part of working with an agent is not "it can't write the code" — it is **writing the wrong thing**: starting before the request is clear, changing your mind halfway, or the model guessing when it is not sure.
 
-`dsh-requirement-aligner` adds a gate you cannot skip to DeepSeek Harness: **when the request is vague, changes mid-task, or the model is unsure, it clarifies in a modal first, then starts.**
+**Grill Me** (package name `dsh-requirement-aligner`) adds a gate you cannot skip to DeepSeek Harness: **when the request is vague, changes mid-task, or the model is unsure, it clarifies in a modal first, then starts.**
 
 - **Read-only while the modal is open** — file writes and shell commands are blocked, so nothing is half-edited before alignment;
 - **At least three structured rounds** — one focused question per round with 2–3 concrete options, not "are you sure?";

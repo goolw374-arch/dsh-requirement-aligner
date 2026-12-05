@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-05
+
+### Changed
+
+- 英文 README 的标题与正文改用 **Grill Me** 这个名；包名仍是 `dsh-requirement-aligner`。
+
 ## [0.1.2] - 2026-12-05
 
 ### Changed
