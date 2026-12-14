@@ -1,10 +1,20 @@
+<!-- study-only-notice -->
+> [!IMPORTANT]
+> **学习用途声明 / Study-Only Notice**
+>
+> 本仓库仅用于个人学习与记录，内容均为个人学习笔记，不构成正式文档或教学材料。如需使用、引用或转载，请先通过邮箱 **3201344892@qq.com** 联系我取得授权；**禁止将本仓库内容用于任何比赛、竞赛或类似活动**。详见 [NOTICE.md](NOTICE.md) 与 [LICENSE](LICENSE)。
+>
+> This repository is for personal study and note-taking only. All content is personal study notes, not official documentation or teaching material. Please contact **3201344892@qq.com** before using, quoting, or reposting any content. **Use in any competition, contest, or similar event is strictly prohibited.** See [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE).
+
+---
+
 # Grill Me · Requirement Alignment Gate
 
 **When the model is unsure, the request is vague, or you change your mind mid-task, a blocking modal attached to the composer makes it align with you — before it writes any code.**
 
 For [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (desktop / web client).
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![License: All Rights Reserved](https://img.shields.io/badge/License-All%20Rights%20Reserved-red.svg)](./LICENSE)
 [![Tests](https://github.com/goolw374-arch/dsh-requirement-aligner/actions/workflows/ci.yml/badge.svg)](https://github.com/goolw374-arch/dsh-requirement-aligner/actions/workflows/ci.yml)
 
 [中文](./README.md) · English
@@ -194,4 +204,4 @@ Contact: **goolw374-arch** · 📮 [3201344892@qq.com](mailto:3201344892@qq.com)
 
 ## License
 
-[MIT](./LICENSE) © 2026 goolw374-arch
+[All Rights Reserved](./LICENSE) © 2026 goolw374-arch · See [NOTICE.md](./NOTICE.md)
