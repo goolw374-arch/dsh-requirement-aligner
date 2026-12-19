@@ -239,6 +239,15 @@ test('isReadOnlyTool honors custom config', () => {
   assert.equal(isReadOnlyTool('ops_grep', cfg), false)
 })
 
+test('isReadOnlyTool covers the read/search tools exposed by DSH 0.3', () => {
+  for (const name of ['read', 'glob', 'grep', 'read_image', 'web_search', 'web_fetch', 'ask_user_question', 'cordis_inspect', 'skill', 'job_list', 'job_output', 'schedule_list', 'schedule_view', 'load_workspace_dependencies']) {
+    assert.equal(isReadOnlyTool(name), true, `${name} should stay usable while the modal is open`)
+  }
+  for (const name of ['write', 'edit', 'apply_patch', 'pwsh', 'cua_run_code', 'plugin_manager', 'subagent', 'workflow', 'schedule_create', 'schedule_edit', 'create_goal', 'update_goal', 'present', 'job_kill']) {
+    assert.equal(isReadOnlyTool(name), false, `${name} should be blocked while the modal is open`)
+  }
+})
+
 test('roundsRemaining never goes negative', () => {
   assert.equal(roundsRemaining(0), 3)
   assert.equal(roundsRemaining(2), 1)
@@ -505,6 +514,9 @@ test('parseAnswerLine accepts the ask-the-model verb and rejects unknown ones', 
   const refine = parseAnswerLine(JSON.stringify({ callId: 'c1', verb: 'refine' }))
   assert.equal(refine.ok, true)
   assert.equal(refine.value.verb, 'refine')
+  const stop = parseAnswerLine(JSON.stringify({ callId: 'c1', verb: 'stop' }))
+  assert.equal(stop.ok, true)
+  assert.equal(stop.value.verb, 'stop')
   const bad = parseAnswerLine(JSON.stringify({ callId: 'c1', verb: 'execute-shell' }))
   assert.equal(bad.ok, false)
 })

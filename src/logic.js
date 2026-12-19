@@ -138,6 +138,15 @@ export const DEFAULT_READ_ONLY_TOOLS = Object.freeze([
   'web_search',
   'web_fetch',
   'read_image',
+  'glob',
+  'grep',
+  'cordis_inspect',
+  'skill',
+  'job_list',
+  'job_output',
+  'schedule_list',
+  'schedule_view',
+  'load_workspace_dependencies',
   'ops_inspect_local_file',
   'ops_read_files',
   'ops_read_table',
@@ -281,7 +290,7 @@ export function parseAnswerLine(raw) {
   const callId = str(payload.callId)
   if (callId === '') return err('答案载荷缺少 callId。')
   const verb = str(payload.verb) || 'select'
-  if (!['select', 'custom', 'confirm', 'revise', 'cancel', 'question', 'refine'].includes(verb)) return err(`未知操作：${verb}`)
+  if (!['select', 'custom', 'confirm', 'revise', 'cancel', 'question', 'refine', 'stop'].includes(verb)) return err(`未知操作：${verb}`)
   const images = normalizeImages(payload.images)
   return {
     ok: true,

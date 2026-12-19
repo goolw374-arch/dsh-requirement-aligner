@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-19
+
+### Changed
+
+- 适配 DeepSeek Harness `0.3.0-rc.4`：`engines.dsh` 改为 `^0.3.0-rc.4`。
+- 「问 AI」侧栏的上下文摘要改为 `await session.readEvents()`；DSH 0.3 的 Session 不再暴露 `session.events`，旧写法拿不到对话摘要。
+- 「问 AI」附图改为 `await attachments.saveImage(...)`：当前接口异步返回图片引用，旧写法会把 Promise 当作引用传给模型。
+- 弹窗只读放行名单补入当前内置的只读/搜索/查看类工具：`glob`、`grep`、`cordis_inspect`、`skill`、`job_list`、`job_output`、`schedule_list`、`schedule_view`、`load_workspace_dependencies`。
+
+### Fixed
+
+- 「问 AI」侧栏的「停止」按钮发送的 `stop` 动词此前被 `parseAnswerLine` 白名单拒绝（未知操作），现补入白名单并加测试。
+
 ## [0.1.3] - 2026-12-05
 
 ### Changed

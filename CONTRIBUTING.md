@@ -24,7 +24,7 @@ requirement_align({dry_run: true})
 ```bash
 git clone https://github.com/goolw374-arch/dsh-requirement-aligner.git
 cd dsh-requirement-aligner
-npm test        # 46 例单测，不需要浏览器
+npm test        # 60 例单测，不需要浏览器
 ```
 
 本地联调（以 link 方式挂到桌面版 profile，改完刷新页面即生效）：
@@ -37,7 +37,7 @@ dsh plugin --profile desktop add <本仓库绝对路径>
 
 - **零运行时依赖**：Host 半只用 Node 内置模块；客户端半通过 `require('react')` / `require('react-dom')` 复用宿主提供的 React，不打包自己的副本。新增依赖前请先开 issue 讨论。
 - **纯逻辑放 `src/logic.js`**：参数校验、报告渲染、投影折叠、只读判定——这些都必须是可单测的纯函数，不要在 `index.js` 里写业务判断。
-- **改行为就补测试**：`test/logic.test.mjs` 覆盖纯逻辑；`test/client.smoke.test.mjs` 用假 React/DOM 验证客户端模块结构与渲染内容。
+- **改行为就补测试**：`test/logic.test.mjs` 覆盖纯逻辑；`test/client.smoke.test.mjs` 用假 React/DOM 验证客户端模块结构与渲染内容；`test/host.integration.test.mjs` 用假 Host 服务验证完整对齐流程。
 - **注释写"为什么"**：代码已经说明"做什么"，注释只补充非显然的取舍（参考 `docs/design.md` 的写法）。
 - 提交信息用中文或英文都行，说清"改了什么、为什么"。
 

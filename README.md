@@ -94,7 +94,7 @@ plugin_manager action: install_bundle target: "<本目录绝对路径>"
 
 安装后**刷新页面**（客户端模块随页面加载），弹窗才会出现。
 
-依赖：DeepSeek Harness `0.2.1-rc.3` 及以上（`0.2.2-rc.5` 实测通过）、Node.js ≥ 22.19。
+依赖：DeepSeek Harness `^0.3.0-rc.4`（适配 `0.3.0-rc.4`）、Node.js ≥ 22.19。
 
 ### 使用
 
@@ -144,7 +144,7 @@ requirement_align({dry_run: true}) # 只返回 uiReady/locked/sessionId/模型�
 
 | 项 | 要求 |
 | --- | --- |
-| DeepSeek Harness | `^0.2.1-rc.3`（`0.2.2-rc.5` 实测通过） |
+| DeepSeek Harness | `^0.3.0-rc.4`（适配 `0.3.0-rc.4`） |
 | Node.js | ≥ 22.19 |
 | 平台 | Desktop / Web 客户端（`dsh.client.platform = web`） |
 | 可选依赖 | `dsh-better-sidebar`（右侧栏自动打开报告） |
@@ -158,7 +158,7 @@ dsh-requirement-aligner/
 │  ├─ logic.js            # 纯函数：参数校验、报告渲染、投影折叠、只读判定
 │  └─ client.js           # Web 客户端半：贴输入框的 Modal +「问 AI」侧栏
 ├─ locale/               # en / zh 文案
-├─ test/                 # node:test 单测（46 例，无浏览器/真实 DOM 依赖）
+├─ test/                 # node:test 单测（60 例，无浏览器/真实 DOM 依赖）
 ├─ docs/
 │  ├─ design.md           # 设计说明：为什么这么实现、关键取舍
 │  └─ requirements-example.md
@@ -174,10 +174,10 @@ dsh-requirement-aligner/
 ```bash
 git clone https://github.com/goolw374-arch/dsh-requirement-aligner.git
 cd dsh-requirement-aligner
-npm test          # = node --test test/logic.test.mjs test/client.smoke.test.mjs
+npm test          # 60 例：逻辑 / 客户端冒烟 / 侧栏轮询 / Host 集成
 ```
 
-`logic.test.mjs` 覆盖校验、报告渲染、投影折叠、只读判定；`client.smoke.test.mjs` 用假的模块加载器 / React / DOM 载入 `client.js`，验证模块注册、挂载点、界面握手、提问与报告弹窗的渲染内容——**不需要浏览器**。
+`logic.test.mjs` 覆盖校验、报告渲染、投影折叠、只读判定；`client.smoke.test.mjs` 用假的模块加载器 / React / DOM 载入 `client.js`，验证模块注册、挂载点、界面握手、提问与报告弹窗的渲染内容；`client.live.test.mjs` 驱动侧栏轮询链路；`host.integration.test.mjs` 用假的 Host 服务走通「握手 → 三轮追问 → 确认 → 写报告 → Plan 兜底」并覆盖 `session.readEvents()` 与异步 `saveImage`——**都不需要浏览器**。
 
 改动后本地验证：
 

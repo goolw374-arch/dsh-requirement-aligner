@@ -92,7 +92,7 @@ plugin_manager action: install_bundle target: "<absolute path to this repo>"
 
 **Refresh the page** afterward — the client module loads with the page.
 
-Requirements: DeepSeek Harness `0.2.1-rc.3` or newer (verified on `0.2.2-rc.5`), Node.js ≥ 22.19.
+Requirements: DeepSeek Harness `^0.3.0-rc.4` (adapted to `0.3.0-rc.4`), Node.js ≥ 22.19.
 
 ### Usage
 
@@ -142,7 +142,7 @@ Sample report: [`docs/requirements-example.md`](./docs/requirements-example.md).
 
 | Item | Requirement |
 | --- | --- |
-| DeepSeek Harness | `^0.2.1-rc.3` (verified on `0.2.2-rc.5`) |
+| DeepSeek Harness | `^0.3.0-rc.4` (adapted to `0.3.0-rc.4`) |
 | Node.js | ≥ 22.19 |
 | Surface | Desktop / web client (`dsh.client.platform = web`) |
 | Optional | `dsh-better-sidebar` (auto-open the report) |

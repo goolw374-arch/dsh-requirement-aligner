@@ -380,17 +380,17 @@ export async function apply(ctx, config = {}) {
    * skipped: they are noise for an explanation, and they would blow the budget.
    * @param {object} agent Invoking agent.
    * @param {number} [limit] Maximum number of messages to keep.
-   * @returns {string} Digest text, empty when nothing is available.
+   * @returns {Promise<string>} Digest text, empty when nothing is available.
    */
-  const conversationDigest = (agent, limit = 10) => {
-    let events = []
+  const conversationDigest = async (agent, limit = 10) => {
     try {
       const session = sessionOf(agent)
-      events = Array.isArray(session?.events) ? session.events : []
+      if (!session || typeof session.readEvents !== 'function') return ''
+      // DSH 0.3 removed `session.events`; read the same full in-memory log asynchronously.
+      return digestMessages(await session.readEvents(), limit)
     } catch {
       return ''
     }
-    return digestMessages(events, limit)
   }
 
   /**
@@ -444,7 +444,7 @@ export async function apply(ctx, config = {}) {
   let statePollCount = 0
   let lastPollSnapshot = null
 
-  const startSideAnswer = (agent, flow, text, options = {}) => {
+  const startSideAnswer = async (agent, flow, text, options = {}) => {
     const side = sideOf(flow)
     const session = sessionOf(agent)
     let sessionId
@@ -509,7 +509,7 @@ export async function apply(ctx, config = {}) {
       '不要复述整段对话，不要凭空编造没出现过的内容，不要催促用户作答，不要替用户做决定。',
       '回答用中文，尽量短。',
     ].join('\n')
-    const context = conversationDigest(agent, side.contextLimit)
+    const context = await conversationDigest(agent, side.contextLimit)
     const prompt = buildSidePrompt({ question: text, pending, context, history })
     const timeout = setTimeout(() => controller.abort(), Math.max(30000, Number(cfg.sideAnswerTimeoutMs) || 120000))
     side.timing = {
@@ -675,9 +675,9 @@ export async function apply(ctx, config = {}) {
    * log (only an opaque reference travels there).
    *
    * @param {Array<{mediaType: string, name: string, dataUrl: string}>} images
-   * @returns {{images: Array<{ref: object, dataUrl: string, name: string}>, rejected: Array<{index: number, reason: string}>}}
+   * @returns {Promise<{images: Array<{ref: object, dataUrl: string, name: string}>, rejected: Array<{index: number, reason: string}>}>}
    */
-  const saveSideImages = (images) => {
+  const saveSideImages = async (images) => {
     const saved = []
     const rejected = []
     if (images.length === 0) return { images: saved, rejected }
@@ -685,11 +685,13 @@ export async function apply(ctx, config = {}) {
     if (!service || typeof service.saveImage !== 'function') {
       return { images: saved, rejected: [{ index: 0, reason: '当前 Harness 版本不支持保存图片。' }] }
     }
-    images.forEach((image, index) => {
+    for (let index = 0; index < images.length; index += 1) {
+      const image = images[index]
       try {
         const decoded = decodeDataUrl(image.dataUrl)
         if (!decoded) throw new Error('图片数据无法解码。')
-        const ref = service.saveImage({
+        // DSH 0.3: saveImage validates and persists asynchronously before returning the ref.
+        const ref = await service.saveImage({
           data: decoded.bytes,
           mediaType: decoded.mediaType,
           name: image.name || `side-${Date.now()}-${index}.${decoded.mediaType.split('/')[1]}`,
@@ -698,7 +700,7 @@ export async function apply(ctx, config = {}) {
       } catch (error) {
         rejected.push({ index, reason: messageOf(error) })
       }
-    })
+    }
     return { images: saved, rejected }
   }
 
@@ -992,7 +994,7 @@ export async function apply(ctx, config = {}) {
         if (flow.pending) throw new Error('已有一个待回答的对齐弹窗，请等待用户在弹窗中作答。')
         flow.side = null
         const ticket = createTicket(flow, { kind: 'question', ...check.value }, exec)
-        ticket.deliver = (payload) => {
+        ticket.deliver = async (payload) => {
           if (payload.verb === 'cancel') {
             stopSide(flow)
             flow.pending = null
@@ -1009,7 +1011,7 @@ export async function apply(ctx, config = {}) {
             if (sideOf(flow).status === 'streaming') {
               return { kind: 'error', text: '上一条回答还在生成，请稍等一下。' }
             }
-            const stored = saveSideImages(incoming)
+            const stored = await saveSideImages(incoming)
             if (incoming.length > 0 && stored.images.length === 0) {
               return { kind: 'error', text: `图片没存下来：${stored.rejected[0]?.reason ?? '未知原因'}` }
             }
