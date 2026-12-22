@@ -8,6 +8,7 @@
 
 - 许可证由「保留所有权利（All Rights Reserved）」改为 MIT 协议；移除学习用途 / 禁止竞赛类声明及对应 `NOTICE.md`，README 徽章与 `package.json` 的 `license` 字段同步更新。
 - 精简中英文 README（约 11 KB → 约 4 KB）：合并重复的问题说明与流程图，保留功能、安装、使用、全部配置项与已知限制，细节指向 `docs/design.md`；中文标题统一为「Grill Me · 需求对齐闸门」。
+- 进一步精简中英文 README：安装说明拆分为命令行与图形界面两种方式，并注明 `--profile` 要与当前使用的 profile 一致；完整配置、使用细节、兼容性与已知限制移至 `docs/configuration.md`。
 
 ## [0.1.4] - 2026-12-19
 
